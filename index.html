@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>satxnsboi - MySpace Invitation</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+    
+    <!-- Supabase Logic -->
+    <script type="module">
+        import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js/+esm";
+
+        const SUPABASE_URL = 'https://tgeepmfutpwqyohteykq.supabase.co';
+        const SUPABASE_ANON_KEY = 'sb_publishable_n--UpVnbDcmFSFn1LhvUZQ_VeBNp85X';
+        const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        const listContainer = document.getElementById('rsvp-list');
+        const form = document.getElementById('rsvp-form');
+        const nameInput = document.getElementById('guest-name');
+        const btn = document.getElementById('btn-rsvp');
+
+        // Global modal functions
+        window.showModal = (text) => {
+            document.getElementById('modal-text').innerText = text;
+            document.getElementById('modal').classList.remove('hidden');
+            document.getElementById('modal').classList.add('flex');
+        }
+
+        window.closeModal = () => {
+            document.getElementById('modal').classList.add('hidden');
+            document.getElementById('modal').classList.remove('flex');
+        }
+
+        // Render guest list
+        function renderGuest(name, prepend = false) {
+            // Remove empty placeholder if it exists
+            const placeholder = listContainer.querySelector('.italic');
+            if (placeholder) {
+                placeholder.remove();
+            }
+
+            const item = document.createElement('div');
+            item.className = "border-b border-red-900/50 py-1 text-sm flex justify-between items-center";
+            item.innerHTML = `<span>⚡ ${name}</span> <span class="text-[10px] opacity-70">✓</span>`;
+            
+            if (prepend) {
+                listContainer.prepend(item);
+            } else {
+                listContainer.appendChild(item);
+            }
+        }
+
+        async function loadRSVPs() {
+            try {
+                // Fetch the latest guests
+                const { data, error } = await supabase
+                    .from('invitados')
+                    .select('nombre');
+
+                if (error) throw error;
+
+                if (!data || data.length === 0) {
+                    listContainer.innerHTML = "<p class='text-sm italic opacity-50 text-center'>Nadie ha confirmado aún...</p>";
+                    return;
+                }
+
+                listContainer.innerHTML = "";
+                // Render list in reverse so newest appear top implicitly if not ordered by db
+                [...data].reverse().forEach(guest => renderGuest(guest.nombre));
+            } catch (e) {
+                console.error("Error cargando invitados:", e);
+                listContainer.innerHTML = "<p class='text-sm italic opacity-50 text-center'>Error al cargar...</p>";
+            }
+        }
+
+        // Initial load
+        document.addEventListener('DOMContentLoaded', () => {
+            loadRSVPs();
+            
+            // Subscribe to realtime updates
+            supabase
+                .channel('public:invitados')
+                .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'invitados' }, payload => {
+                    console.log('Nuevo invitado en tiempo real!', payload);
+                    renderGuest(payload.new.nombre, true);
+                })
+                .subscribe();
+        });
+
+        // Form submit integration
+        if(form) {
+            form.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                
+                const name = nameInput.value.trim();
+                if (!name) return;
+
+                btn.disabled = true;
+                btn.innerText = "ENVIANDO...";
+                btn.classList.add('loading');
+
+                try {
+                    const { error } = await supabase
+                        .from('invitados')
+                        .insert([{ nombre: name }]);
+
+                    if (error) throw error;
+                    
+                    nameInput.value = "";
+                    window.showModal("¡CONFIRMADO! Te esperamos el 18 ☠️");
+                    
+                } catch (e) {
+                    console.error("Error guardando:", e);
+                    window.showModal("Ups, hubo un error en la base de datos.");
+                } finally {
+                    btn.disabled = false;
+                    btn.innerText = "¡SÍ, ASISTIRÉ!";
+                    btn.classList.remove('loading');
+                }
+            });
+        }
+    </script>
+    <script>
+        // Music Player Logic
+        document.addEventListener('DOMContentLoaded', () => {
+            const audio = document.getElementById('bg-audio');
+            const playBtn = document.getElementById('btn-play');
+            const stopBtn = document.getElementById('btn-stop');
+            const prevBtn = document.getElementById('btn-prev');
+            const nextBtn = document.getElementById('btn-next');
+            const progressBg = document.getElementById('progress-bg');
+            const progressIndicator = document.getElementById('progress-indicator');
+
+            let isPlaying = false;
+
+            // Play / Pause toggle
+            playBtn.addEventListener('click', () => {
+                if (isPlaying) {
+                    audio.pause();
+                    playBtn.innerText = '▶';
+                    isPlaying = false;
+                } else {
+                    audio.play();
+                    playBtn.innerText = '⏸';
+                    isPlaying = true;
+                }
+            });
+
+            // Stop button
+            stopBtn.addEventListener('click', () => {
+                audio.pause();
+                audio.currentTime = 0;
+                playBtn.innerText = '▶';
+                isPlaying = false;
+                progressIndicator.style.left = '0%';
+            });
+            
+            // Previous/Next (mock reset to start for now)
+            prevBtn.addEventListener('click', () => { audio.currentTime = 0; });
+            nextBtn.addEventListener('click', () => { audio.currentTime = 0; });
+
+            // Update Progress Bar
+            audio.addEventListener('timeupdate', () => {
+                if(audio.duration) {
+                    const percentage = (audio.currentTime / audio.duration) * 100;
+                    // Max left visually looks like ~95% so it doesn't overflow right border
+                    progressIndicator.style.left = Math.min(percentage, 95) + '%';
+                }
+            });
+
+            // Click to seek on progress bar
+            progressBg.addEventListener('click', (e) => {
+                const rect = progressBg.getBoundingClientRect();
+                const clickX = e.clientX - rect.left;
+                const percentage = clickX / rect.width;
+                if(audio.duration && !isNaN(audio.duration)) {
+                    audio.currentTime = percentage * audio.duration;
+                }
+            });
+            
+            // Reset when track ends
+            audio.addEventListener('ended', () => {
+                playBtn.innerText = '▶';
+                isPlaying = false;
+                progressIndicator.style.left = '0%';
+            });
+        });
+    </script>
+
+    <style>
+        :root {
+            --ms-blue: #000080;
+            --ms-red: #B22222;
+            --win-gray: #c0c0c0;
+            --win-dark-gray: #808080;
+            --win-white: #ffffff;
+            --win-black: #000000;
+        }
+
+        body {
+            font-family: 'VT323', monospace;
+            background-color: #000000; /* Fondo de seguridad en caso de fallo de red */
+            /* REEMPLAZO OBLIGATORIO: Sube tu archivo FONDO.JPG a internet (ej. Imgur) y pega el enlace aquí */
+            background-image: url('Fotos/FONDO.JPG'); 
+            background-size: cover;
+            background-position: top center;
+            background-attachment: fixed;
+            color: white;
+            font-size: 1.1rem;
+            overflow-x: hidden;
+        }
+
+        .ms-panel {
+            border: 2px solid black;
+            background-color: var(--ms-red);
+            margin-bottom: 1.5rem;
+            box-shadow: 3px 3px 0px rgba(0,0,0,0.8);
+            position: relative;
+        }
+
+        .ms-header {
+            background-color: var(--ms-blue);
+            color: white;
+            text-align: center;
+            padding: 4px;
+            border-bottom: 2px solid black;
+            font-size: 1.2rem;
+            text-transform: uppercase;
+            font-weight: bold;
+        }
+
+        .ms-content { padding: 12px; }
+
+        .win98-window {
+            background-color: var(--win-gray);
+            border-top: 2px solid var(--win-white);
+            border-left: 2px solid var(--win-white);
+            border-bottom: 2px solid var(--win-black);
+            border-right: 2px solid var(--win-black);
+            color: black;
+            font-family: sans-serif;
+            font-size: 0.75rem;
+            padding: 2px;
+            margin-bottom: 1.5rem;
+        }
+
+        .win98-titlebar {
+            background: linear-gradient(90deg, #000080, #1084d0);
+            color: white;
+            padding: 2px 4px;
+            font-weight: bold;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .win98-inset {
+            background-color: var(--win-white);
+            border-top: 1px solid var(--win-dark-gray);
+            border-left: 1px solid var(--win-dark-gray);
+            border-bottom: 1px solid var(--win-white);
+            border-right: 1px solid var(--win-white);
+            padding: 2px 4px;
+        }
+
+        .win98-button {
+            background-color: var(--win-gray);
+            border-top: 1px solid var(--win-white);
+            border-left: 1px solid var(--win-white);
+            border-bottom: 1px solid var(--win-black);
+            border-right: 1px solid var(--win-black);
+            padding: 1px 6px;
+            cursor: pointer;
+            font-size: 0.7rem;
+        }
+        .win98-button:active {
+            border-top: 1px solid var(--win-black);
+            border-left: 1px solid var(--win-black);
+            border-bottom: 1px solid var(--win-white);
+            border-right: 1px solid var(--win-white);
+        }
+
+        .absolute-badge {
+            position: absolute;
+            top: -12px;
+            left: 10px;
+            background-color: black;
+            color: white;
+            padding: 2px 12px;
+            border-radius: 10px;
+            font-size: 1.2rem;
+            z-index: 10;
+            border: 1px solid white;
+        }
+
+        .y2k-input {
+            background: black;
+            border: 2px solid white;
+            color: lime;
+            padding: 5px;
+            width: 100%;
+            font-family: 'VT323', monospace;
+            outline: none;
+        }
+
+        /* Estilos para el estado de carga */
+        .loading {
+            opacity: 0.5;
+            pointer-events: none;
+        }
+
+        /* Elementos flotantes */
+        .floating-element {
+            position: absolute;
+            z-index: 20;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body class="min-h-screen pb-10">
+
+    <!-- Top Navigation -->
+    <div class="bg-red-800 w-full border-b border-black text-[10px] md:text-xs z-50 relative">
+        <div class="max-w-5xl mx-auto flex justify-between items-center px-2 py-1">
+            <div class="flex items-center space-x-2">
+                <span class="font-bold">MySpace.com</span>
+                <a href="#">Home</a>
+                <div class="hidden md:flex items-center text-[9px]">
+                    <span class="mr-1">The Web</span>
+                    <input type="radio" name="search" checked class="mr-1">
+                    <span class="mr-1">MySpace</span>
+                    <input type="radio" name="search">
+                </div>
+            </div>
+            <div class="flex items-center space-x-1">
+                <input type="text" class="w-24 md:w-32 px-1 border border-black bg-white text-black h-4" placeholder="">
+                <button class="bg-gray-200 border border-gray-500 px-1 cursor-pointer text-[9px] font-sans h-4 leading-none">Search</button>
+            </div>
+            <div class="text-[9px]">
+                <a href="#">Help</a> | <a href="#">SignOut</a>
+            </div>
+        </div>
+        <div class="bg-red-700/80 w-full border-t border-black py-0.5 hidden md:block">
+            <div class="max-w-5xl mx-auto px-2 flex justify-center space-x-2 text-[9px] tracking-wider">
+                <a href="#">Home</a> | <a href="#">Browse</a> | <a href="#">Search</a> | <a href="#">Invite</a> | <a href="#">Film</a> | <a href="#">Mail</a> | <a href="#">Blog</a> | <a href="#">Favorites</a> | <a href="#">Forum</a> | <a href="#">Groups</a> | <a href="#">Events</a> | <a href="#">Videos</a> | <a href="#">Music</a> | <a href="#">Comedy</a> | <a href="#">Classifieds</a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Layout Wrapper -->
+    <div class="max-w-4xl mx-auto px-4 mt-8 grid grid-cols-1 md:grid-cols-12 gap-6 relative">
+        
+        <!-- Elementos decorativos flotantes -->
+        <img src="Fotos/tamagochitamagochi-removebg-preview.png" alt="Tamagotchi" class="floating-element w-24 md:w-32" style="top: 28%; left: 42%;">
+        <img src="https://i.imgur.com/9q4q9q9.png" alt="Flip Phone" class="floating-element w-32 md:w-40" style="bottom: -5%; right: -5%; transform: rotate(-15deg);">
+
+        <!-- Left Column -->
+        <div class="md:col-span-5 order-2 md:order-1">
+            
+            <!-- Profile Info -->
+            <div class="ms-panel pt-4">
+                <div class="absolute-badge">satxnsboi</div>
+                <div class="ms-content flex">
+                    <div class="w-1/2 pr-2 border-r border-red-900">
+                        <div class="w-full border-2 border-black bg-zinc-900 mb-2 overflow-hidden aspect-square flex items-center justify-center">
+                            <!-- Foto de perfil extraída -->
+                            <img src="Fotos/Fotodeperfil.JPG" alt="Profile Picture" class="w-full h-full object-cover">
+                        </div>
+                        <div class="text-[10px] text-center">
+                            View My: <a href="#" class="underline">Pics</a> | <a href="#" class="underline">Videos</a>
+                        </div>
+                    </div>
+                    <div class="w-1/2 pl-4 flex flex-col justify-center items-center text-center">
+                        <p class="text-lg mb-2 leading-tight">You're fav<br>weirdo is<br>turning</p>
+                        <p class="text-5xl font-bold mb-2">23</p>
+                        <p class="mb-4 text-sm">ψ( ` ∇ ´)ψ</p>
+                        <p class="text-base">Maracaibo, Vnzla</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- CD Player (Win98) -->
+            <div class="win98-window">
+                <div class="win98-titlebar">
+                    <div class="flex items-center space-x-1">
+                        <span class="text-[10px]">💿</span>
+                        <span>CD Player</span>
+                    </div>
+                    <div class="flex space-x-0.5">
+                        <button class="win98-button px-1">_</button>
+                        <button class="win98-button px-1">□</button>
+                        <button class="win98-button px-1">X</button>
+                    </div>
+                </div>
+                <div class="p-2 flex gap-2 items-start">
+                    <div class="w-20 h-20 bg-black flex-shrink-0 border border-gray-600 relative">
+                        <!-- Portada del álbum extraída -->
+                        <img src="Fotos/fotocoverdelacancion.jpg" alt="MCR Album Art" class="w-full h-full object-cover">
+                    </div>
+                    <div class="flex-grow flex flex-col justify-between h-20">
+                        <div class="space-y-1">
+                            <div class="flex items-center text-[9px]">
+                                <span class="w-8">Artist:</span>
+                                <div class="win98-inset flex-grow text-[8px] truncate">MY CHEMICAL ROMANCE</div>
+                                <button class="win98-button w-3 h-3 p-0 ml-0.5 text-[6px]">▼</button>
+                            </div>
+                            <div class="flex items-center text-[9px]">
+                                <span class="w-8">Track:</span>
+                                <div class="win98-inset flex-grow text-[8px] truncate">THANK YOU FOR THE VENOM</div>
+                                <button class="win98-button w-3 h-3 p-0 ml-0.5 text-[6px]">▼</button>
+                            </div>
+                        </div>
+
+                        <!-- Controls -->
+                        <div class="mt-1">
+                            <!-- Slider animable -->
+                            <div id="progress-bg" class="w-full h-1 bg-gray-400 mb-1 relative win98-inset border-none cursor-pointer">
+                                <div id="progress-indicator" class="absolute top-[-3px] left-[0%] w-1.5 h-2.5 bg-gray-300 border-t border-l border-white border-b border-r border-black transition-all duration-75"></div>
+                            </div>
+                            <div class="flex space-x-0.5">
+                                <button id="btn-prev" class="win98-button text-[8px] px-1.5">⏮</button>
+                                <button id="btn-play" class="win98-button text-[8px] px-1.5">▶</button>
+                                <button id="btn-stop" class="win98-button text-[8px] px-1.5">⏹</button>
+                                <button id="btn-next" class="win98-button text-[8px] px-1.5">⏭</button>
+                            </div>
+                            <!-- Audio Element -->
+                            <audio id="bg-audio" src="mp3/venom.mp3.mp3" preload="auto"></audio>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Contacting Panel -->
+            <div class="ms-panel">
+                <div class="ms-header">Contacting satxnsboi</div>
+                <div class="ms-content grid grid-cols-2 gap-2 text-base">
+                    <a href="#" class="hover:underline">Send message</a>
+                    <a href="#" class="hover:underline">Foward to friend</a>
+                    <a href="#" class="hover:underline">Add to friends</a>
+                    <a href="#" class="hover:underline">Add to favorites</a>
+                    <a href="#" class="hover:underline">Add to group</a>
+                    <a href="#" class="hover:underline">Block User</a>
+                </div>
+            </div>
+
+            <!-- Vampire Boy Banner -->
+            <div class="bg-black border-4 border-[#8B0000] mb-4 w-full flex flex-col font-['VT323'] select-none">
+                <!-- Row 1 -->
+                <div class="w-full flex justify-between px-16 py-0.5 text-white text-xl tracking-widest border-y-[3px] border-dashed border-gray-300">
+                    <span class="font-bold">I</span>
+                    <span class="text-red-600 translate-y-0.5">❤</span>
+                    <span class="font-bold">BLOOD</span>
+                </div>
+                <!-- Row 2 -->
+                <div class="w-full bg-[#8B0000] border-b-[3px] border-dashed border-[#500000] py-1 flex justify-center items-center relative h-8 overflow-hidden">
+                    <div class="absolute left-2 top-1.5 w-6 h-4 bg-white flex items-center justify-center rounded-t-md shadow-sm border border-gray-800">
+                        <div class="text-red-700 text-xs font-black leading-none">+</div>
+                    </div>
+                    <span class="text-[#2a0808] font-black tracking-widest text-2xl" style="font-family: Impact, sans-serif; opacity: 0.9; text-shadow: 1px 1px 0px rgba(0,0,0,0.5);">BITE ME!</span>
+                </div>
+                <!-- Row 3 -->
+                <div class="w-full border-b-[3px] border-dashed border-[#8B0000] py-1 flex justify-center items-center relative h-10 bg-black">
+                    <span class="absolute left-2 text-2xl filter grayscale brightness-50 contrast-200">🐦‍⬛</span>
+                    <span class="text-red-600 text-[2rem] tracking-[0.2em] font-bold uppercase leading-none mt-1">VAMPIRE BOY</span>
+                </div>
+                <!-- Row 4 -->
+                <div class="w-full py-0.5 flex justify-between items-center px-1 bg-black">
+                    <span class="text-2xl drop-shadow-[0_0_2px_rgba(255,0,0,0.8)]">🌹</span>
+                    <span class="text-[#ff66b3] tracking-widest text-base font-bold mt-1">CAN U STAKE MY HEART?</span>
+                    <span class="text-2xl drop-shadow-[0_0_2px_rgba(255,0,0,0.8)]">🌹</span>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- Right Column -->
+        <div class="md:col-span-7 order-1 md:order-2">
+            
+            <!-- About Me Panel -->
+            <div class="ms-panel">
+                <div class="ms-content flex items-center justify-center min-h-[50px] text-xl">
+                    About me: y a ti q brgas t importa
+                </div>
+            </div>
+            
+            <!-- Birthday Invitation Panel -->
+            <div class="ms-panel bg-zinc-950 border-4 border-double border-red-600">
+                <div class="ms-header">Domi's 23rd B-Day!</div>
+                <div class="ms-content text-center py-6 space-y-4">
+                    <h1 class="text-3xl md:text-4xl font-bold text-white tracking-tighter">ESTÁS INVITAD@ A MI CUM-PLEAÑOS!</h1>
+                    
+                    <div class="text-xl space-y-1">
+                        <p>Sábado 18 de abril</p>
+                        <p>8:00pm</p>
+                        <a href="https://www.instagram.com/cornermcbo/?hl=en" target="_blank" class="block text-[#0000EE] hover:text-red-500 hover:underline transition-colors">
+                            <p>The Corner, Centro comercial</p>
+                            <p>Costa Verde</p>
+                        </a>
+                    </div>
+
+                    <div class="pt-2">
+                        <p class="text-lg">no faltes xfis x3333</p>
+                        <p class="text-xl mt-2">Dresscode: y2k</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Friends Panel -->
+            <div class="ms-panel">
+                <div class="ms-header">satxnsboi MySpace fwiends</div>
+                <div class="ms-content">
+                    <div class="grid grid-cols-3 gap-4 text-center text-xs">
+                        <!-- Friend 1 -->
+                        <div class="flex flex-col items-center">
+                            <div class="w-20 h-20 bg-black border border-white mb-1">
+                                <!-- Icono amigo 1 extraído -->
+                                <img src="Fotos/foto amigo 1.jpg" alt="Robaorganos33" class="w-full h-full object-cover">
+                            </div>
+                            <span>Robaorganos33</span>
+                        </div>
+                        <!-- Friend 2 -->
+                        <div class="flex flex-col items-center">
+                            <div class="w-20 h-20 bg-[#FFFF99] border border-white mb-1 rounded-full overflow-hidden">
+                                <!-- Icono amigo 2 extraído -->
+                                <img src="Fotos/amigofoto2.jpg" alt="Desc0nocido" class="w-full h-full object-cover">
+                            </div>
+                            <span>Desc0nocido</span>
+                        </div>
+                        <!-- Friend 3 -->
+                        <div class="flex flex-col items-center">
+                            <div class="w-20 h-20 bg-black border border-white mb-1">
+                                <!-- Icono amigo 3 extraído -->
+                                <img src="Fotos/foto amigo 3.jpg" alt="xXgeiXx" class="w-full h-full object-cover">
+                            </div>
+                            <span>xXgeiXx</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Nuevo Panel de Confirmación de Asistencia (RSVP) -->
+            <div class="ms-panel">
+                <div class="ms-header">¡CONFIRMA TU ASISTENCIA!</div>
+                <div class="ms-content space-y-4">
+                    <p class="text-sm text-center">Ingresa tu nombre para la lista:</p>
+                    <form id="rsvp-form" class="space-y-2">
+                        <input type="text" id="guest-name" maxlength="50" class="y2k-input text-lg text-center" placeholder="Nombre o Apodo..." required>
+                        <button type="submit" id="btn-rsvp" class="w-full bg-blue-700 hover:bg-blue-600 border-2 border-white py-2 font-bold tracking-widest active:scale-95 transition-transform text-xl">
+                            ¡SÍ, ASISTIRÉ!
+                        </button>
+                    </form>
+                    
+                    <div class="mt-4 border-t border-red-900 pt-2">
+                        <p class="text-xs uppercase font-bold mb-2 text-center">Lista de invitados confirmados:</p>
+                        <div id="rsvp-list" class="max-h-32 overflow-y-auto bg-black/30 p-2 custom-scrollbar border border-red-900/50">
+                            <!-- JS loaded list -->
+                            <p class="text-xs italic opacity-50 text-center">Cargando...</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- Custom Alert Modal -->
+    <div id="modal" class="fixed inset-0 bg-black/80 z-[100] hidden items-center justify-center p-4">
+        <div class="win98-window max-w-xs w-full">
+            <div class="win98-titlebar">
+                <span>Message</span>
+                <button onclick="closeModal()" class="win98-button px-1 font-bold">X</button>
+            </div>
+            <div class="p-6 text-center bg-win-gray">
+                <p id="modal-text" class="mb-4 text-black text-sm">¡Confirmación enviada!</p>
+                <button onclick="closeModal()" class="win98-button px-6 py-1 text-black">OK</button>
+            </div>
+        </div>
+    </div>
+
+</body>
+</html>
